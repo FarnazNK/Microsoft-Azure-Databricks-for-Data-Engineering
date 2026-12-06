@@ -1,0 +1,91 @@
+name: Mini software factory
+on:
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: Open maintainer issue for the reference quality module
+        required: true
+        type: number
+permissions:
+  contents: read
+concurrency:
+  group: mini-factory
+  cancel-in-progress: false
+jobs:
+  propose:
+    if: github.ref == 'refs/heads/main' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Start local model
+        run: |
+          docker run -d --name factory-ollama -p 127.0.0.1:11434:11434 -e OLLAMA_NO_CLOUD=1 -e OLLAMA_NUM_PARALLEL=1 ollama/ollama:0.13.5
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:11434/api/tags; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:11434/api/tags
+          docker exec factory-ollama ollama pull qwen2.5-coder:3b
+      - name: Plan, implement and review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+        run: python factory/orchestrator.py propose
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: factory-proposal
+          path: |
+            factory-bundle.json
+            factory-report.json
+          retention-days: 1
+  validate:
+    needs: propose
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: factory-proposal
+      - name: Independent tests in detached worktree
+        run: python factory/orchestrator.py test
+  publish:
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: factory-proposal
+      - name: Publish candidate without running its code
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+        run: |
+          gh auth setup-git
+          python factory/orchestrator.py publish >> "$GITHUB_STEP_SUMMARY"
