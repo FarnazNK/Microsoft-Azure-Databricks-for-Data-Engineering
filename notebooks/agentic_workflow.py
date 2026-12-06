@@ -32,6 +32,15 @@ report = {"run_id": run_id, "started_at": datetime.now(timezone.utc).isoformat()
           "model": model, "agents": {}, "status": "BLOCKED",
           "data_source": "synthetic fixture; not real market data"}
 
+def validate_decision(role, decision, actions):
+    if not isinstance(decision, dict) or decision.get("action") not in actions:
+        raise ValueError(f"{role}: unsupported action")
+    if not isinstance(decision.get("reason"), str) or not decision["reason"].strip():
+        raise ValueError(f"{role}: missing rationale")
+
+def approval_gate(review, evidence):
+    return review == "APPROVE" and evidence.get("tests", {}).get("passed") is True and not evidence.get("error")
+
 def agent(role, instructions, evidence, actions):
     prompt = (f"You are the {role}. {instructions} "
               f"Select exactly one action from {actions}. Explain your choice briefly. "
@@ -42,10 +51,7 @@ def agent(role, instructions, evidence, actions):
         "'STRUCT<action:STRING,reason:STRING>') AS decision",
         args={"prompt": prompt}).first()["decision"]
     decision = result.asDict() if hasattr(result, "asDict") else json.loads(result)
-    if not isinstance(decision, dict) or decision.get("action") not in actions:
-        raise ValueError(f"{role}: unsupported action")
-    if not isinstance(decision.get("reason"), str) or not decision["reason"].strip():
-        raise ValueError(f"{role}: missing rationale")
+    validate_decision(role, decision, actions)
     report["agents"][role] = decision
     return decision["action"]
 
@@ -147,6 +153,21 @@ def test_pipeline(counts):
     def check(name, ok):
         checks[name] = bool(ok)
 
+    check("execution_agent_selected_allowed_tool", report.get("agents", {}).get("data_engineer", {}).get("action") == "RUN_PIPELINE")
+    def rejected(candidate):
+        try:
+            validate_decision("test", candidate, ["RUN_PIPELINE", "BLOCK"])
+        except ValueError:
+            return True
+        return False
+    check("agent_rejects_unlisted_action", rejected({"action": "EXECUTE_ARBITRARY_SQL", "reason": "test"}))
+    check("agent_rejects_missing_rationale", rejected({"action": "RUN_PIPELINE", "reason": ""}))
+    check("review_gate_blocks_failed_tests", not approval_gate("APPROVE", {"tests": {"passed": False}}))
+    check("review_gate_blocks_runtime_error", not approval_gate("APPROVE", {"tests": {"passed": True}, "error": "injected failure"}))
+    check("review_gate_blocks_missing_evidence", not approval_gate("APPROVE", {}))
+    check("review_gate_respects_rejection", not approval_gate("REJECT", {"tests": {"passed": True}}))
+    check("review_gate_allows_verified_success", approval_gate("APPROVE", {"tests": {"passed": True}}))
+
     expected = {"bronze": 198, "duplicates_removed": 1, "quarantined": 6, "silver": 191, "gold": 191}
     check("fixture_counts", counts == expected)
     check("input_reconciliation", counts["bronze"] == counts["duplicates_removed"] + counts["quarantined"] + counts["silver"])
@@ -238,7 +259,7 @@ try:
                    "Assess execution evidence and test coverage. APPROVE only if all deterministic checks passed and no error exists. Otherwise REJECT. Note that this is synthetic data and no corporate-action or trading-calendar validation exists.",
                    {k: v for k, v in report.items() if k != "agents"},
                    ["APPROVE", "REJECT"])
-    if review == "APPROVE" and report.get("tests", {}).get("passed") is True and not report.get("error"):
+    if approval_gate(review, report):
         report["status"] = "APPROVED"
     else:
         report["status"] = "REJECTED"
