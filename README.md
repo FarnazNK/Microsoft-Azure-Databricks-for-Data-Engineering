@@ -23,3 +23,11 @@ CSV landing data → Bronze Delta table → Silver validated prices + quarantine
 The input data are generated, fictional and not suitable for trading. The annualized volatility assumes 252 trading days and uses the most recent 20 observed returns; missing trading sessions are not independently verified. No corporate-action adjustment, security master, streaming ingestion, or production SLA is claimed. The notebook requires a Databricks runtime; it has not yet been executed on Azure.
 
 See the data dictionary in `data/README.md`.
+
+## Agentic extensions
+
+- [Data-engineering agent workflow](docs/agentic-workflow.md)
+- [Managed MCP integration](docs/mcp-integration.md)
+- [Mini software factory and Git worktrees](docs/software-factory.md)
+
+These are separate, bounded demonstrations. Hosted agent, MCP and software factory execution must be verified independently.
