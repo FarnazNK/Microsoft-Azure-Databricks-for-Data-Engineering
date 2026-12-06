@@ -41,6 +41,19 @@ def validate_decision(role, decision, actions):
 def approval_gate(review, evidence):
     return review == "APPROVE" and evidence.get("tests", {}).get("passed") is True and not evidence.get("error")
 
+def decode_agent_response(result):
+    # ai_query may return a JSON string or a Spark Row. Its DDL schema
+    # requires one outer field, but the response may already be unwrapped.
+    if hasattr(result, "asDict"):
+        result = result.asDict(recursive=True)
+    elif isinstance(result, str):
+        result = json.loads(result)
+    if isinstance(result, dict) and "agent_decision" in result:
+        result = result["agent_decision"]
+    if not isinstance(result, dict):
+        raise ValueError("Agent response must be a JSON object")
+    return result
+
 def agent(role, instructions, evidence, actions):
     prompt = (f"You are the {role}. {instructions} "
               f"Select exactly one action from {actions}. Explain your choice briefly. "
@@ -48,9 +61,9 @@ def agent(role, instructions, evidence, actions):
               f"Evidence: {json.dumps(evidence, default=str)}")
     result = spark.sql(
         f"SELECT ai_query('{model}', :prompt, responseFormat => "
-        "'STRUCT<action:STRING,reason:STRING>') AS decision",
+        "'STRUCT<agent_decision:STRUCT<action:STRING,reason:STRING>>') AS decision",
         args={"prompt": prompt}).first()["decision"]
-    decision = result.asDict() if hasattr(result, "asDict") else json.loads(result)
+    decision = decode_agent_response(result)
     validate_decision(role, decision, actions)
     report["agents"][role] = decision
     return decision["action"]
@@ -153,6 +166,9 @@ def test_pipeline(counts):
     def check(name, ok):
         checks[name] = bool(ok)
 
+    sample_decision = {"action": "RUN_PIPELINE", "reason": "test"}
+    check("agent_decodes_flat_json", decode_agent_response(json.dumps(sample_decision)) == sample_decision)
+    check("agent_decodes_wrapped_json", decode_agent_response(json.dumps({"agent_decision": sample_decision})) == sample_decision)
     check("execution_agent_selected_allowed_tool", report.get("agents", {}).get("data_engineer", {}).get("action") == "RUN_PIPELINE")
     def rejected(candidate):
         try:
