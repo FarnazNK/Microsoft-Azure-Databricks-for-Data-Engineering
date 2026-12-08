@@ -62,6 +62,17 @@ spark.sql(f"""CREATE TABLE IF NOT EXISTS {control} (
     batch_id STRING, manifest_sha256 STRING, raw_count BIGINT, duplicate_count BIGINT,
     quarantine_count BIGINT, silver_count BIGINT, gold_count BIGINT, published_at TIMESTAMP
 ) USING DELTA""")
+registered = table("control", "registered_batches")
+spark.sql(f"""CREATE TABLE IF NOT EXISTS {registered} (
+    batch_id STRING, manifest_sha256 STRING, registered_at TIMESTAMP
+) USING DELTA""")
+# Register before any writes: even a failed batch cannot be reused for changed input.
+prior_registration = spark.table(registered).where(F.col("batch_id") == batch).select("manifest_sha256").collect()
+if prior_registration and (len(prior_registration) != 1 or prior_registration[0][0] != manifest_hash):
+    raise ValueError("Batch ID already registered with different content")
+if not prior_registration:
+    spark.createDataFrame([(batch, manifest_hash)], "batch_id string, manifest_sha256 string").withColumn(
+        "registered_at", F.current_timestamp()).write.format("delta").mode("append").saveAsTable(registered)
 previous = spark.table(control).where(F.col("batch_id") == batch).select("manifest_sha256").collect()
 if previous:
     if len(previous) != 1 or previous[0][0] != manifest_hash:
@@ -126,7 +137,7 @@ if raw_n != manifest["files"]["prices.csv"]["rows"] or raw_n != dup_n + q_n + s_
     raise ValueError("Reconciliation failed; batch not published")
 if not s_n or q_n > max_quarantine or silver.groupBy("symbol", "trade_date").count().filter("count != 1").count():
     raise ValueError("Quality gate failed; batch not published")
-# The consumer sees only the latest approved complete snapshot; base tables remain restricted.
+# The consumer sees only the latest quality-gated complete snapshot; base tables remain restricted.
 spark.sql(f"""CREATE VIEW IF NOT EXISTS {table('gold', 'published_price_features')} AS
     SELECT g.* FROM {gold_table} g
     JOIN (SELECT batch_id FROM {control} ORDER BY published_at DESC, batch_id DESC LIMIT 1) p
