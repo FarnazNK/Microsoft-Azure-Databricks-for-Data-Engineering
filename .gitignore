@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.env.*
+.databricks/
+infra/azure/local.bicepparam
+*.tfstate*
+*.pem
+*.key
+factory-bundle.json
+factory-report.json
