@@ -10,7 +10,10 @@ Start with the [enterprise guide](docs/enterprise/README.md). The new reference 
 - [Data migration](docs/enterprise/migration.md) · [Deployment](docs/enterprise/deployment.md) · [Operations and recovery](docs/enterprise/operations.md)
 - [AGENTS.md](AGENTS.md) · [CLAUDE.md](CLAUDE.md) · [AGENTIC.md](AGENTIC.md)
 
-Status: no live Azure deployment or cloud execution verified. Incremental migration, private workspace/runtime setup, production CI/CD and DR remain implementation and validation tasks. Only synthetic data belongs in this public repository.
+Status: no live Azure deployment or cloud execution verified. A bounded ordered-outbox CDC lab and ADF Copy template are included; native CDC, full private workspace/runtime setup, production deployment and DR require live configuration and validation. Only synthetic data belongs in this public repository.
+
+- [Incremental migration and ADF lab](docs/enterprise/cdc-lab.md)
+- [GitHub Actions CI](.github/workflows/enterprise-ci.yml)
 
 ## Architecture
 
