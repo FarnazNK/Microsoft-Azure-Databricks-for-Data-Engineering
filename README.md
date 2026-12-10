@@ -13,7 +13,8 @@ Start with the [enterprise guide](docs/enterprise/README.md). The new reference 
 Status: no live Azure deployment or cloud execution verified. A bounded ordered-outbox CDC lab and ADF Copy template are included; native CDC, full private workspace/runtime setup, production deployment and DR require live configuration and validation. Only synthetic data belongs in this public repository.
 
 - [Incremental migration and ADF lab](docs/enterprise/cdc-lab.md)
-- [GitHub Actions CI](.github/workflows/enterprise-ci.yml)
+- [GitHub Actions CI](.github/workflows/enterprise-ci.yml) · [Manual OIDC deployment](.github/workflows/enterprise-deploy.yml)
+- [Release checklist](docs/enterprise/release-checklist.md) · [Security configuration](security/README.md)
 
 ## Architecture
 
