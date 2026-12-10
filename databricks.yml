@@ -1,0 +1,68 @@
+bundle:
+  name: finance-enterprise-snapshot
+variables:
+  workspace_host:
+    description: Target workspace URL supplied externally
+  runtime_principal:
+    description: Approved Databricks service principal application ID
+  catalog:
+    description: Environment-specific catalog
+  batch_id:
+    description: Immutable snapshot identifier
+  cdc_lower:
+    default: "0"
+  cdc_upper:
+    default: "5"
+  max_quarantine:
+    description: Maximum rejected observations explicitly approved for this run
+    default: "0"
+workspace:
+  host: ${var.workspace_host}
+run_as:
+  service_principal_name: ${var.runtime_principal}
+resources:
+  jobs:
+    finance_snapshot:
+      name: finance-enterprise-snapshot
+      max_concurrent_runs: 1
+      timeout_seconds: 1800
+      tasks:
+        - task_key: governed_snapshot
+          notebook_task:
+            notebook_path: ./notebooks/enterprise_snapshot.py
+            base_parameters:
+              catalog: ${var.catalog}
+              batch_id: ${var.batch_id}
+              max_quarantine: ${var.max_quarantine}
+    finance_cdc:
+      name: finance-enterprise-cdc
+      max_concurrent_runs: 1
+      timeout_seconds: 1800
+      tasks:
+        - task_key: apply_cdc
+          notebook_task:
+            notebook_path: ./notebooks/enterprise_cdc.py
+            base_parameters:
+              catalog: ${var.catalog}
+              lower: ${var.cdc_lower}
+              upper: ${var.cdc_upper}
+targets:
+  dev:
+    default: true
+    mode: production
+    variables:
+      catalog: finance_dev
+    workspace:
+      root_path: /Workspace/Shared/.bundle/${bundle.name}/${bundle.target}
+  test:
+    mode: production
+    variables:
+      catalog: finance_test
+    workspace:
+      root_path: /Workspace/Shared/.bundle/${bundle.name}/${bundle.target}
+  prod:
+    mode: production
+    variables:
+      catalog: finance_prod
+    workspace:
+      root_path: /Workspace/Shared/.bundle/${bundle.name}/${bundle.target}

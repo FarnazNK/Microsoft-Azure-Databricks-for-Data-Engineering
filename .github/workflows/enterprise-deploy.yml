@@ -1,0 +1,57 @@
+name: Approved Databricks deployment
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Preconfigured GitHub environment and Databricks target
+        type: choice
+        options: [dev, test, prod]
+        required: true
+      batch_id:
+        description: Existing immutable snapshot batch ID
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: ${{ inputs.target }}
+    concurrency:
+      group: finance-deploy-${{ inputs.target }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      DATABRICKS_AUTH_TYPE: github-oidc
+      DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST }}
+      DATABRICKS_CLIENT_ID: ${{ vars.DATABRICKS_CLIENT_ID }}
+      BUNDLE_VAR_workspace_host: ${{ vars.DATABRICKS_HOST }}
+      BUNDLE_VAR_runtime_principal: ${{ vars.DATABRICKS_RUNTIME_PRINCIPAL }}
+      BUNDLE_VAR_batch_id: ${{ inputs.batch_id }}
+      TARGET: ${{ inputs.target }}
+      CLI_VERSION: ${{ vars.DATABRICKS_CLI_VERSION }}
+      CLI_SHA256: ${{ vars.DATABRICKS_CLI_SHA256 }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate inputs and pinned CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$BUNDLE_VAR_batch_id" =~ ^[a-zA-Z0-9_-]{1,64}$ ]]
+          [[ "$CLI_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$CLI_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          [[ -n "$DATABRICKS_HOST" && -n "$DATABRICKS_CLIENT_ID" && -n "$BUNDLE_VAR_runtime_principal" ]]
+          curl --fail --silent --show-error --location "https://github.com/databricks/cli/releases/download/v${CLI_VERSION}/databricks_cli_${CLI_VERSION}_linux_amd64.zip" -o /tmp/dbcli.zip
+          printf '%s  %s\n' "$CLI_SHA256" /tmp/dbcli.zip | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/dbcli"
+          unzip -q /tmp/dbcli.zip -d "$RUNNER_TEMP/dbcli"
+          echo "$RUNNER_TEMP/dbcli" >> "$GITHUB_PATH"
+      - run: python3 -m unittest discover -s tests -v
+      - run: databricks bundle validate -t "$TARGET"
+      - run: databricks bundle deploy -t "$TARGET"

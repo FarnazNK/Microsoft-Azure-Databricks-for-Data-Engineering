@@ -1,0 +1,27 @@
+name: Enterprise CI
+on:
+  pull_request:
+  push:
+    branches: [main, 'enterprise/**']
+permissions:
+  contents: read
+jobs:
+  python:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tests -v
+      - run: python3 -m compileall -q src factory migration notebooks tests
+      - run: python3 migration/build_manifest.py data --batch-id ci_fixture --output /tmp/ci_manifest.json
+  infrastructure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: az bicep build --file infra/azure/main.bicep --stdout > /tmp/foundation.json
+      - run: az bicep build --file infra/azure/adf-cdc.bicep --stdout > /tmp/adf-cdc.json
